@@ -1,0 +1,236 @@
+.gm-run-sheet {
+  --run-sheet-paper: var(--paper, #fffbf2);
+  --run-sheet-ink: var(--ink, #2f2922);
+  --run-sheet-accent: #58442d;
+  --run-sheet-rule: #d6c8b1;
+  margin: auto;
+  padding: 0;
+  inline-size: min(49rem, calc(100vw - 2rem));
+  max-inline-size: none;
+  max-block-size: min(58rem, calc(100dvh - 2rem));
+  border: 1px solid var(--run-sheet-rule);
+  border-radius: 14px;
+  color: var(--run-sheet-ink);
+  background: var(--run-sheet-paper);
+  overflow: hidden;
+  box-shadow: 0 24px 90px rgb(0 0 0 / 37%);
+}
+
+.gm-run-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.gm-run-sheet::backdrop {
+  background: rgb(20 26 31 / 65%);
+}
+
+.gm-run-sheet__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: none;
+  padding: 12px clamp(16px, 4vw, 32px);
+  border-block-end: 1px solid var(--run-sheet-rule);
+  font: 650 0.88rem/1.4 var(--font-ui, system-ui);
+  background: #f5ecda;
+}
+
+.gm-run-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gm-run-sheet__actions button {
+  min-block-size: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--run-sheet-accent);
+  border-radius: 7px;
+  color: var(--run-sheet-ink);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.gm-run-sheet__actions .gm-run-sheet__primary {
+  background: #304b43;
+  border-color: #304b43;
+  color: #fff;
+}
+
+.gm-run-sheet__actions button:hover {
+  background: #e8d9bd;
+  color: #211d15;
+}
+
+.gm-run-sheet__actions button:focus-visible {
+  outline: 2px solid #285e8a;
+  outline-offset: 2px;
+}
+
+.gm-run-sheet__paper {
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: clamp(24px, 5vw, 48px);
+  font: 0.95rem/1.55 var(--font-ui, system-ui);
+  overflow-wrap: anywhere;
+}
+
+.gm-run-sheet__paper h1,
+.gm-run-sheet__paper h2,
+.gm-run-sheet__paper h3,
+.gm-run-sheet__paper p {
+  margin: 0;
+}
+
+.gm-run-sheet__intro h1 {
+  margin-block: 4px 8px;
+  font: 700 clamp(1.8rem, 5vw, 2.6rem)/1.12 var(--font-display, Georgia, serif);
+}
+
+.gm-run-sheet__paper section {
+  margin-block-start: 30px;
+}
+
+.gm-run-sheet__paper h2 {
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--run-sheet-rule);
+  font: 700 1.25rem/1.35 var(--font-display, Georgia, serif);
+}
+
+.gm-run-sheet__paper h3 {
+  font: 650 1rem/1.4 var(--font-ui, system-ui);
+}
+
+.gm-run-sheet__label {
+  color: var(--run-sheet-accent);
+  font: 700 0.72rem/1.45 var(--font-ui, system-ui);
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.gm-run-sheet__paper .gm-run-sheet__prose {
+  margin-block-start: 4px;
+  white-space: pre-wrap;
+}
+
+.gm-run-sheet__paper .gm-run-sheet__empty {
+  margin-block-start: 10px;
+  color: var(--run-sheet-accent);
+}
+
+.gm-run-sheet__scenes {
+  padding-inline-start: 1.5em;
+  margin: 10px 0 0;
+}
+
+.gm-run-sheet__entries {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+}
+
+.gm-run-sheet__scenes > li + li,
+.gm-run-sheet__entries > li + li {
+  margin-block-start: 13px;
+}
+
+.gm-run-sheet__steps {
+  padding-inline-start: 1.15em;
+  margin-block: 5px 0;
+}
+
+.gm-run-sheet__cue {
+  margin: 8px 0 0;
+  padding: 4px 0 4px 10px;
+  border-inline-start: 2px solid var(--run-sheet-rule);
+}
+
+@page gm-private-run-sheet {
+  margin: 14mm;
+}
+
+@media print {
+  html:has(body > .gm-run-sheet[open]),
+  body:has(> .gm-run-sheet[open]) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    block-size: auto !important;
+    min-block-size: 0 !important;
+    max-block-size: none !important;
+    color: #000 !important;
+    background: #fff !important;
+    overflow: visible !important;
+  }
+
+  body:has(> .gm-run-sheet[open]) > :not(.gm-run-sheet),
+  .gm-run-sheet__toolbar {
+    display: none !important;
+  }
+
+  .gm-run-sheet[open] {
+    --run-sheet-accent: #333;
+    --run-sheet-rule: #aaa;
+    display: block;
+    position: static;
+    inline-size: auto;
+    max-inline-size: none;
+    block-size: auto;
+    max-block-size: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: #000;
+    background: #fff;
+    overflow: visible;
+    box-shadow: none;
+    page: gm-private-run-sheet;
+  }
+
+  .gm-run-sheet::backdrop {
+    background: transparent;
+  }
+
+  .gm-run-sheet__paper {
+    overflow: visible;
+    padding: 0;
+    font-size: 10pt;
+  }
+
+  .gm-run-sheet__paper section {
+    margin-block-start: 16pt;
+  }
+
+  .gm-run-sheet__paper h1 {
+    font-size: 22pt;
+  }
+
+  .gm-run-sheet__paper h2 {
+    font-size: 14pt;
+  }
+
+  .gm-run-sheet__paper h3 {
+    font-size: 11pt;
+  }
+
+  .gm-run-sheet__paper p,
+  .gm-run-sheet__steps > li {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .gm-run-sheet__paper h1,
+  .gm-run-sheet__paper h2,
+  .gm-run-sheet__paper h3 {
+    break-after: avoid;
+  }
+
+  .gm-run-sheet__scenes > li,
+  .gm-run-sheet__entries > li {
+    break-inside: avoid;
+  }
+}

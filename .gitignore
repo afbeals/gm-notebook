@@ -1,0 +1,7 @@
+node_modules/
+.webpack/
+out/
+.DS_Store
+.env
+AGENTS.local.md
+assets/**/*.zip

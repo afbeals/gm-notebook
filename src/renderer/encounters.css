@@ -1,0 +1,32 @@
+.route-setting {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.route-setting input { flex: none; margin: 4px 0 0; }
+.route-setting small { display: block; }
+.encounter-head { gap: 5px; }
+.encounter-head h3, .encounter-panel h3 { margin: 0; }
+.encounter-panel .row > :first-child { overflow-wrap: anywhere; }
+.encounter-phase-list { width: 100%; }
+.encounter-phase-list summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
+.encounter-track { gap: 8px; }
+.encounter-track + .encounter-track { padding-top: 14px; border-top: 1px solid var(--line); }
+.encounter-track progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  overflow: hidden;
+  border-radius: 99px;
+  accent-color: var(--accent);
+  background: var(--input);
+}
+.encounter-track progress::-webkit-progress-bar { background: var(--input); }
+.encounter-track progress::-webkit-progress-value { background: var(--accent); }
+.encounter-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.encounter-order li { padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--input); }
+.encounter-order [aria-current="true"] { border-color: var(--accent); }
+.encounter-routes .card { padding: 12px; gap: 7px; }

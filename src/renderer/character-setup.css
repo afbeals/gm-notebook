@@ -1,0 +1,13 @@
+.character-setup-summary {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.character-setup-summary dt {
+  margin-block-end: 2px;
+}
+
+.character-setup-summary dd {
+  margin: 0;
+}
