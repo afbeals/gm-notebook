@@ -56,14 +56,24 @@ test('clean Shinsenkyo fixture restores its art, scene links, and authored text'
   for (const id of ['beachhead', 'pairing']) {
     assert.ok(campaign.scenes.find(scene => scene.id === id)?.images?.some(image => image.assetId === commander.id));
   }
-  const speech = campaign.scenes.find(scene => scene.id === 'beachhead')?.steps[0];
+  const speech = campaign.scenes.find(scene => scene.id === 'beachhead')
+    ?.steps.find(step => step.startsWith('Read aloud · The Commander and the Cull Start'));
   assert.match(speech ?? '', /The Commander and the Cull[\s\S]*\n\n/);
 
   const prelude = campaign.scenes.find(scene => scene.id === 'prelude');
+  const claimStepIndex = prelude?.steps.findIndex(step => step.startsWith('Read Aloud - Claim your Motivation and Vice')) ?? -1;
+  assert.ok(claimStepIndex >= 0);
   const rule = campaign.rules.find(item => item.id === 'draft');
-  const links = [...(prelude?.rich?.steps?.[0] ?? '').matchAll(/gm-rule:draft#([\w-]+)/g)];
+  const links = [...(prelude?.rich?.steps?.[claimStepIndex] ?? '').matchAll(/gm-rule:draft#([\w-]+)/g)];
   assert.equal(new Set(links.map(match => match[1])).size, 2);
   for (const [, sectionId] of links) assert.ok(rule?.rich?.includes(`data-section="${sectionId}"`));
+
+  const finale = campaign.scenes.find(scene => scene.id === 'finale');
+  assert.ok(finale);
+  assert.match(finale.cue, /^Crystal strikes stone\./);
+  assert.deepEqual(finale.steps.map(step => step.split('\n')[0]), [
+    'One pardon', 'The rising heartbeat', 'The last flash',
+  ]);
 });
 
 test('a portable backup preserves the active run and a setup copy starts clean', async context => {
