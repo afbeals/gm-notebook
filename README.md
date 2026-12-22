@@ -6,7 +6,7 @@ GM Notebook is a private, offline desktop notebook for preparing tabletop campai
 
 A fresh install opens an empty library. Select **New campaign** to start from scratch, or **Restore backup** to import a campaign and its images. Updates use the existing local library.
 
-For testing, restore [Shinsenkyo — The Elixir of Immortality](fixtures/Shinsenkyo%20and%20The%20Elixir%20of%20Immortality.zip) through **Library → Restore backup**. The fixture contains nine prepared scenes and 25 images, with no active run or session history. Keep the ZIP intact when importing it.
+For testing, restore [Shinsenkyo — The Elixir of Immortality](fixtures/Shinsenkyo%20and%20The%20Elixir%20of%20Immortality.zip) through **Library → Restore backup**. The v3 fixture contains nine prepared scenes and 26 images, with no active run or session history. Keep the ZIP intact when importing it.
 
 ## Development
 

@@ -1,7 +1,7 @@
 import { type Editor, Extension } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Rule } from '../shared/model';
 import { parseReference, plainToRich, referenceUrl, RichText, ruleSections } from './rich-text';
 import { Button, Dialog, Field } from './ui';
@@ -97,6 +97,7 @@ function RichEditor({ label, text, html, rules, onChange, onClose, sectionHeadin
 }) {
   const [picker, setPicker] = useState<{ ruleId: string; sectionId?: string }>();
   const [preview, setPreview] = useState(false);
+  const returnToEditor = useRef(false);
   const [error, setError] = useState('');
   const [edited, setEdited] = useState(false);
   const editor = useEditor({
@@ -138,6 +139,17 @@ function RichEditor({ label, text, html, rules, onChange, onClose, sectionHeadin
     onClose();
   }
 
+  useLayoutEffect(() => {
+    if (picker || !returnToEditor.current) return;
+    returnToEditor.current = false;
+    editor?.view.focus();
+  }, [editor, picker]);
+
+  function closePicker() {
+    returnToEditor.current = true;
+    setPicker(undefined);
+  }
+
   function applyLink() {
     if (!editor || !picker || !rule) return;
     const href = referenceUrl(picker);
@@ -147,16 +159,23 @@ function RichEditor({ label, text, html, rules, onChange, onClose, sectionHeadin
     } else {
       editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
     }
-    setPicker(undefined);
+    closePicker();
   }
 
-  return <Dialog label={`Edit ${label}`} onClose={onClose} className="rich-editor-dialog">
-    <div className="stack rich-editor">
+  return <Dialog label={`Edit ${label}`} onClose={picker ? closePicker : onClose} className="rich-editor-dialog">
+    <div className="rich-editor" onKeyDownCapture={event => {
+      if (picker && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closePicker();
+      }
+    }}>
       <div className="section-title"><h2>{label}</h2>
-        <Button aria-pressed={preview} onClick={() => setPreview(value => !value)}>{preview ? 'Edit text' : 'Live preview'}</Button>
+        <Button aria-pressed={preview} disabled={Boolean(picker)}
+          onClick={() => setPreview(value => !value)}>{preview ? 'Edit text' : 'Live preview'}</Button>
       </div>
       {editor && <>
-        <div hidden={preview}>
+        <div hidden={preview} className="rich-editor-main">
           <div role="group" aria-label="Text formatting" className="btn-row rich-toolbar">
             <select aria-label="Text style" value={toolbar?.headingLevel ?? 0}
               onChange={event => setBlockStyle(editor, Number(event.target.value) as HeadingLevel | 0, sectionHeadings)}>
@@ -191,12 +210,12 @@ function RichEditor({ label, text, html, rules, onChange, onClose, sectionHeadin
             </Field>}
             <div className="btn-row">
               <Button tone="primary" disabled={!rule} onClick={applyLink}>Apply link</Button>
-              <Button onClick={() => setPicker(undefined)}>Cancel link</Button>
+              <Button onClick={closePicker}>Cancel link</Button>
             </div>
           </div>}
           <EditorContent editor={editor} className="rich-editable" />
         </div>
-        {preview && <div className="live-step">
+        {preview && <div className="rich-editor-preview live-step" tabIndex={0} aria-label="Live preview">
           <RichText text={editor.getText()} html={editor.getHTML()} className={label === 'Read-aloud cue' ? 'live-cue' : ''} />
         </div>}
       </>}

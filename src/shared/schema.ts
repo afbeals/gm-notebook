@@ -57,6 +57,7 @@ const character = z.object({
   setup: z.object({
     clan: textSchema.optional(), motivation: textSchema.optional(), vice: textSchema.optional(),
     past: textSchema.optional(), taoMove: textSchema.optional(), executionerId: idSchema.optional(),
+    custom: z.record(idSchema, textSchema).optional(),
   }).optional(),
 });
 const rule = z.object({ id: idSchema, name: nameSchema, text: textSchema, rich: richText.optional() });
@@ -68,6 +69,9 @@ const prep = z.object({
   scenes: z.array(scene).max(1200), characters: z.array(character).max(1200),
   rules: z.array(rule).max(1200), dice, resources: z.array(resource).max(250).optional(),
   phaseTimerSettings: phaseTimerSettings.optional(),
+  characterFields: z.array(z.object({
+    id: idSchema, name: nameSchema, kind: z.enum(['text', 'npc']),
+  })).max(30).refine(fields => new Set(fields.map(field => field.id)).size === fields.length).optional(),
 });
 export const campaignEditSchema = prep.extend({ name: nameSchema, description: textSchema });
 const roll = z.object({

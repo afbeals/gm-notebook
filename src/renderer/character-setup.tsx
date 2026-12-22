@@ -1,10 +1,12 @@
-import type { Character } from '../shared/model';
+import type { Character, CharacterFieldDefinition } from '../shared/model';
+import { getCharacterFieldValue, resolveCharacterFields } from '../shared/character-fields';
 import { Field } from './ui';
 import './character-setup.css';
 
 type CharacterSetupProps = {
   character: Character;
   roster: readonly Character[];
+  fields?: CharacterFieldDefinition[];
 };
 
 type CharacterSetupEditorProps = CharacterSetupProps & {
@@ -27,13 +29,13 @@ function claimHint(claim: Claim, character: Character, roster: readonly Characte
   return names.length ? `Also claimed by ${names.join(', ')}. You can keep this claim.` : undefined;
 }
 
-export function CharacterSetupEditor({ character, roster, onChange }: CharacterSetupEditorProps) {
+export function CharacterSetupEditor({ character, roster, fields, onChange }: CharacterSetupEditorProps) {
   if (character.kind !== 'player') return null;
   const setup = character.setup ?? {};
-  const executioners = roster.filter(item => item.kind === 'npc' && item.id !== character.id);
-  const missingExecutioner = setup.executionerId && !executioners.some(item => item.id === setup.executionerId);
+  const customFields = resolveCharacterFields(fields, roster);
+  const npcs = roster.filter(item => item.kind === 'npc');
 
-  function setValue(key: keyof NonNullable<Character['setup']>, value: string) {
+  function setValue(key: 'clan' | 'motivation' | 'vice' | 'past', value: string) {
     onChange({ ...character, setup: { ...setup, [key]: value || undefined } });
   }
 
@@ -43,13 +45,6 @@ export function CharacterSetupEditor({ character, roster, onChange }: CharacterS
       <div className="grid grid--2">
         <Field label="Clan or Order">
           <input maxLength={20000} value={setup.clan ?? ''} onChange={event => setValue('clan', event.target.value)} />
-        </Field>
-        <Field label="Executioner" hint={executioners.length ? 'Choose the NPC assigned to watch this character.' : 'Add an NPC to assign an Executioner.'}>
-          <select value={setup.executionerId ?? ''} onChange={event => setValue('executionerId', event.target.value)}>
-            <option value="">Unassigned</option>
-            {missingExecutioner && <option value={setup.executionerId}>Assigned NPC unavailable</option>}
-            {executioners.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select>
         </Field>
         <Field label="Motivation" hint={claimHint('motivation', character, roster)}>
           <input maxLength={20000} value={setup.motivation ?? ''} onChange={event => setValue('motivation', event.target.value)} />
@@ -61,33 +56,50 @@ export function CharacterSetupEditor({ character, roster, onChange }: CharacterS
       <Field label="Past">
         <textarea maxLength={20000} value={setup.past ?? ''} onChange={event => setValue('past', event.target.value)} />
       </Field>
-      <Field label="Tao signature move">
-        <textarea maxLength={20000} value={setup.taoMove ?? ''} onChange={event => setValue('taoMove', event.target.value)} />
-      </Field>
+      {customFields.map(field => {
+        const value = getCharacterFieldValue(character, field) ?? '';
+        const missingNpc = value && !npcs.some(npc => npc.id === value);
+        const update = (next: string) => onChange({
+          ...character, setup: { ...setup, custom: { ...setup.custom, [field.id]: next } },
+        });
+        return <Field key={field.id} label={field.name}>
+          {field.kind === 'npc' ? <select value={value} onChange={event => update(event.target.value)}>
+            <option value="">Unassigned</option>
+            {missingNpc && <option value={value}>Assigned NPC unavailable</option>}
+            {npcs.map(npc => <option value={npc.id} key={npc.id}>{npc.name}</option>)}
+          </select> : <textarea maxLength={20000} value={value} onChange={event => update(event.target.value)} />}
+        </Field>;
+      })}
     </section>
   );
 }
 
-export function CharacterSetupSummary({ character, roster }: CharacterSetupProps) {
+export function CharacterSetupSummary({ character, roster, fields }: CharacterSetupProps) {
   const { setup } = character;
-  if (character.kind !== 'player' || !setup || !Object.values(setup).some(value => value?.trim())) return null;
+  if (character.kind !== 'player' || !setup) return null;
 
-  const executioner = roster.find(item => item.kind === 'npc' && item.id === setup.executionerId);
+  const customFields = resolveCharacterFields(fields, roster);
   const details = [
-    { label: 'Clan or Order', value: setup.clan },
-    { label: 'Motivation', value: setup.motivation },
-    { label: 'Vice', value: setup.vice },
-    { label: 'Past', value: setup.past },
-    { label: 'Tao signature move', value: setup.taoMove },
-    { label: 'Executioner', value: executioner?.name ?? (setup.executionerId ? 'Assigned NPC unavailable' : 'Unassigned') },
-  ];
+    { id: 'clan', label: 'Clan or Order', value: setup.clan },
+    { id: 'motivation', label: 'Motivation', value: setup.motivation },
+    { id: 'vice', label: 'Vice', value: setup.vice },
+    { id: 'past', label: 'Past', value: setup.past },
+    ...customFields.map(field => {
+      const saved = getCharacterFieldValue(character, field);
+      const value = field.kind === 'npc' && saved
+        ? roster.find(item => item.kind === 'npc' && item.id === saved)?.name ?? 'Assigned NPC unavailable'
+        : saved;
+      return { id: `custom-${field.id}`, label: field.name, value };
+    }),
+  ].filter(({ value }) => value?.trim());
+  if (!details.length) return null;
 
   return (
     <section className="stack" aria-label="Character setup">
       <h3>Character setup</h3>
       <dl className="character-setup-summary">
-        {details.filter(({ value }) => value?.trim()).map(({ label, value }) => (
-          <div key={label}>
+        {details.map(({ id, label, value }) => (
+          <div key={id}>
             <dt className="eyebrow">{label}</dt>
             <dd className="preserve-lines">{value}</dd>
           </div>

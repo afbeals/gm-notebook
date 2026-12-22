@@ -30,6 +30,7 @@ function sessionPrep(campaign: Campaign, session?: Session): SessionPrep {
       dice: campaign.dice,
       resources: campaign.resources,
       phaseTimerSettings: campaign.phaseTimerSettings,
+      characterFields: campaign.characterFields,
     }
   );
 }

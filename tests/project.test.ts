@@ -6,6 +6,8 @@ import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { applyGameplayCommand } from '../src/gameplay/gameplay';
 import { Storage } from '../src/main/storage';
+import { getCharacterFieldValue, resolveCharacterFields } from '../src/shared/character-fields';
+import { campaignEditSchema } from '../src/shared/schema';
 import type { Campaign } from '../src/shared/model';
 import { getPacingClock, pacingElapsedMs } from '../src/shared/pacing-clock';
 import { getOptionalRouteChoices } from '../src/shared/scene-order';
@@ -40,7 +42,8 @@ test('clean Shinsenkyo fixture restores its art, scene links, and authored text'
   assert.equal(campaign.session, undefined);
   assert.deepEqual(campaign.history, []);
   assert.equal(campaign.scenes.length, 9);
-  assert.equal(campaign.assets.length, 25);
+  assert.equal(campaign.assets.length, 26);
+  assert.equal(campaign.rules.length, 6);
 
   for (const asset of campaign.assets) {
     assert.ok(readFileSync(storage.resolveAsset(campaign.id, asset.id)).length);
@@ -56,6 +59,10 @@ test('clean Shinsenkyo fixture restores its art, scene links, and authored text'
   for (const id of ['beachhead', 'pairing']) {
     assert.ok(campaign.scenes.find(scene => scene.id === id)?.images?.some(image => image.assetId === commander.id));
   }
+  const convicts = campaign.characters.find(character => character.id === 'convicts');
+  assert.ok(convicts?.assetId);
+  assert.equal(campaign.assets.find(asset => asset.id === convicts.assetId)?.name, 'Desperate Convicts');
+
   const speech = campaign.scenes.find(scene => scene.id === 'beachhead')
     ?.steps.find(step => step.startsWith('Read aloud · The Commander and the Cull Start'));
   assert.match(speech ?? '', /The Commander and the Cull[\s\S]*\n\n/);
@@ -68,12 +75,62 @@ test('clean Shinsenkyo fixture restores its art, scene links, and authored text'
   assert.equal(new Set(links.map(match => match[1])).size, 2);
   for (const [, sectionId] of links) assert.ok(rule?.rich?.includes(`data-section="${sectionId}"`));
 
+  assert.match(campaign.scenes.find(scene => scene.id === 'courtyard')?.name ?? '', /Kinran$/);
   const finale = campaign.scenes.find(scene => scene.id === 'finale');
   assert.ok(finale);
   assert.match(finale.cue, /^Crystal strikes stone\./);
   assert.deepEqual(finale.steps.map(step => step.split('\n')[0]), [
-    'One pardon', 'The rising heartbeat', 'The last flash',
+    'One Wish', 'The Final Moment',
   ]);
+});
+
+test('character fields follow the campaign and its saved runs', async context => {
+  const { root, storage } = library(context);
+  const blank = storage.createCampaign('Blank rules', '');
+  const restoredFixture = await storage.restoreBackup(fixture);
+  const legacy = storage.updateCampaign(restoredFixture.id, campaign => ({ ...campaign, characterFields: undefined }));
+  assert.deepEqual(resolveCharacterFields(blank.characterFields, blank.characters), []);
+
+  const fields = resolveCharacterFields(legacy.characterFields, legacy.characters);
+  assert.deepEqual(fields.map(({ name, kind }) => [name, kind]), [
+    ['Executioner', 'npc'], ['Tao signature move', 'text'],
+  ]);
+  const akari = legacy.characters.find(character => character.id === 'akari');
+  assert.ok(akari);
+  assert.equal(getCharacterFieldValue(akari, fields[0]), 'goro');
+  assert.deepEqual(resolveCharacterFields([], legacy.characters), []);
+
+  const custom = { id: 'oath', name: 'Oath', kind: 'text' as const };
+  const saved = storage.updateCampaign(legacy.id, campaign => ({
+    ...campaign,
+    ...campaignEditSchema.parse({
+      ...campaign,
+      characterFields: [...fields, custom],
+      characters: campaign.characters.map(character => character.id === akari.id
+        ? { ...character, setup: { ...character.setup, custom: { oath: 'Bring them home', [fields[0].id]: '' } } } : character),
+    }),
+  }));
+  const cleared = saved.characters.find(character => character.id === akari.id);
+  assert.ok(cleared);
+  assert.equal(getCharacterFieldValue(cleared, fields[0]), '');
+
+  const started = applyGameplayCommand(saved, { type: 'start' });
+  storage.updateCampaign(saved.id, () => started);
+  const changed = storage.updateCampaign(saved.id, campaign => ({
+    ...campaign, characterFields: [fields[1], { ...custom, name: 'Vow' }],
+  }));
+  assert.deepEqual(changed.session?.prep?.characterFields, saved.characterFields);
+
+  const copy = storage.copyCampaign(saved.id, 'Copy', '');
+  const zip = join(root, 'Character fields.zip');
+  await storage.exportBackup(saved.id, zip);
+  const restored = await storage.restoreBackup(zip);
+  for (const campaign of [copy, restored]) {
+    assert.deepEqual(campaign.characterFields, changed.characterFields);
+    assert.equal(campaign.characters.find(character => character.id === akari.id)?.setup?.custom?.oath, 'Bring them home');
+  }
+  assert.deepEqual(restored.session?.prep?.characterFields, saved.characterFields);
+  assert.equal(storage.loadCampaign(blank.id).characterFields, undefined);
 });
 
 test('a portable backup preserves the active run and a setup copy starts clean', async context => {
@@ -132,7 +189,7 @@ test('a fresh run initializes four pools, applies and undoes attrition, and keep
   assert.equal(pacingElapsedMs(clock, now + 60_000), 30_000);
 });
 
-test('the four optional routes can be chosen in any order and lead to Ju-Fa', async context => {
+test('the four optional routes can be chosen in any order and lead to the Tensen courtyard', async context => {
   const { storage } = library(context);
   const clean = await storage.restoreBackup(fixture);
   const start = applyGameplayCommand(clean, { type: 'start' });

@@ -1,19 +1,14 @@
-import { type DragEvent, useRef, useState } from 'react';
-import type { Campaign, CampaignEdit, Character, DiceRules, Rule, Scene, SceneChoice } from '../shared/model';
+import { useState } from 'react';
+import type { Campaign, CampaignEdit, Character, CharacterFieldDefinition, DiceRules, Rule, Scene, SceneChoice } from '../shared/model';
+import { getCharacterFieldValue, removeCharacterFieldAnswer, resolveCharacterFields } from '../shared/character-fields';
 import { getNeighborScene, getOptionalRouteChoices } from '../shared/scene-order';
 import { ResourcesEditor, TimerSettingsEditor } from './advanced-play';
 import { CharacterSetupEditor } from './character-setup';
 import { EncounterEditor, RouteSettings } from './encounters';
+import { PrepOrder } from './prep-order';
 import { RichField } from './rich-editor';
 import { SceneReferences } from './scene-references';
 import { assetUrl, Button, Empty, Field, PageHeading } from './ui';
-
-type SceneDrop = { sceneId: string; edge: 'before' | 'after' };
-
-function dropEdge(event: DragEvent<HTMLDivElement>): SceneDrop['edge'] {
-  const header = event.currentTarget.querySelector('summary')?.getBoundingClientRect();
-  return header && event.clientY < header.top + header.height / 2 ? 'before' : 'after';
-}
 
 function optionalRouteFlow(scenes: Scene[]) {
   const allChoices = scenes.flatMap((scene) => (scene.choices ?? []).map((choice) => choice.id));
@@ -34,8 +29,8 @@ const areaLabels: Record<PrepArea, { title: string; empty: string; create: strin
 };
 
 function editable(campaign: Campaign): CampaignEdit {
-  const { name, description, scenes, characters, rules, dice, resources, phaseTimerSettings } = campaign;
-  return { name, description, scenes, characters, rules, dice, resources, phaseTimerSettings };
+  const { name, description, scenes, characters, rules, dice, resources, phaseTimerSettings, characterFields } = campaign;
+  return { name, description, scenes, characters, rules, dice, resources, phaseTimerSettings, characterFields };
 }
 
 function CharacterImage({ source, name }: { source?: string; name: string }) {
@@ -99,10 +94,9 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
   const [query, setQuery] = useState('');
   const [successFaces, setSuccessFaces] = useState(campaign.dice.successFaces.join(', '));
   const [localError, setLocalError] = useState('');
-  const draggingScene = useRef<string>(null);
-  const [sceneDrop, setSceneDrop] = useState<SceneDrop>();
-  const [sceneMoveMessage, setSceneMoveMessage] = useState('');
+  const [fieldError, setFieldError] = useState<{ id: string; message: string }>();
   const copy = areaLabels[area];
+  const characterFields = resolveCharacterFields(draft.characterFields, draft.characters);
   const fields = JSON.stringify(editable(campaign));
   const changed = fields !== JSON.stringify(draft) || campaign.dice.successFaces.join(', ') !== successFaces;
   const reordered = area === 'scenes' && draft.scenes.length === campaign.scenes.length
@@ -115,6 +109,34 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
 
   function updateCharacter(character: Character) {
     setDraft((previous) => ({ ...previous, characters: previous.characters.map((item) => item.id === character.id ? character : item) }));
+  }
+
+  function addCharacterField(kind: CharacterFieldDefinition['kind']) {
+    const id = crypto.randomUUID();
+    const name = kind === 'npc' ? 'NPC assignment' : 'New text field';
+    setNewItem(id);
+    setDraft(previous => ({
+      ...previous, characterFields: [...characterFields, { id, name, kind }],
+    }));
+  }
+
+  function updateCharacterField(id: string, name: string) {
+    setFieldError(undefined);
+    setDraft(previous => ({
+      ...previous, characterFields: characterFields.map(field => field.id === id ? { ...field, name } : field),
+    }));
+  }
+
+  function removeCharacterField(id: string) {
+    setFieldError(undefined);
+    const index = characterFields.findIndex(field => field.id === id);
+    const next = characterFields[index + 1] ?? characterFields[index - 1];
+    setDraft(previous => ({
+      ...previous,
+      characterFields: characterFields.filter(field => field.id !== id),
+      characters: previous.characters.map(character => removeCharacterFieldAnswer(character, id)),
+    }));
+    requestAnimationFrame(() => document.getElementById(next ? `character-field-${next.id}` : 'add-character-text-field')?.focus());
   }
 
   function updateRule(rule: Rule) {
@@ -134,32 +156,6 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
     }
   }
 
-  function moveScene(id: string, targetId: string, edge: SceneDrop['edge'], control?: HTMLButtonElement) {
-    if (id === targetId) return;
-    const index = draft.scenes.findIndex((item) => item.id === id);
-    const target = draft.scenes.findIndex((item) => item.id === targetId);
-    if (index < 0 || target < 0) return;
-
-    const boundary = target + (edge === 'after' ? 1 : 0);
-    const destination = index < boundary ? boundary - 1 : boundary;
-    if (index === destination) return;
-
-    const scenes = [...draft.scenes];
-    const [scene] = scenes.splice(index, 1);
-    scenes.splice(destination, 0, scene);
-    setDraft({ ...draft, scenes });
-    setSceneMoveMessage(`${scene.name} moved to position ${destination + 1} of ${scenes.length}.`);
-    if (control) requestAnimationFrame(() => {
-      control.focus({ preventScroll: true });
-      control.scrollIntoView({ block: 'nearest' });
-    });
-  }
-
-  function clearSceneDrag() {
-    draggingScene.current = null;
-    setSceneDrop(undefined);
-  }
-
   function remove(id: string) {
     if (area === 'scenes') {
       const removed = new Set(draft.scenes.find((item) => item.id === id)?.choices?.map((choice) => choice.id));
@@ -175,8 +171,18 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
     } else if (area === 'characters') {
       setDraft({
         ...draft,
-        characters: draft.characters.filter(item => item.id !== id).map(item =>
-          item.setup?.executionerId === id ? { ...item, setup: { ...item.setup, executionerId: undefined } } : item),
+        characters: draft.characters.filter(item => item.id !== id).map(item => {
+          const removedAssignments = characterFields.filter(field =>
+            field.kind === 'npc' && getCharacterFieldValue(item, field) === id);
+          if (!removedAssignments.length && item.setup?.executionerId !== id) return item;
+          const custom = { ...item.setup?.custom };
+          for (const field of removedAssignments) custom[field.id] = '';
+          return {
+            ...item, setup: {
+              ...item.setup, executionerId: item.setup?.executionerId === id ? undefined : item.setup?.executionerId, custom,
+            },
+          };
+        }),
         scenes: draft.scenes.map(scene => scene.characterIds?.includes(id)
           ? { ...scene, characterIds: scene.characterIds.filter(characterId => characterId !== id) }
           : scene),
@@ -192,6 +198,19 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
 
   async function save() {
     setLocalError('');
+    setFieldError(undefined);
+    if (area === 'settings') {
+      const names = new Set(['clan or order', 'motivation', 'vice', 'past']);
+      for (const field of characterFields) {
+        const name = field.name.normalize('NFKC').trim().toLowerCase();
+        if (!name || names.has(name)) {
+          setFieldError({ id: field.id, message: name ? 'Choose a unique field name.' : 'Enter a field name.' });
+          requestAnimationFrame(() => document.getElementById(`character-field-${field.id}`)?.focus());
+          return;
+        }
+        names.add(name);
+      }
+    }
     const entries = successFaces.trim() ? successFaces.trim().split(/[,\s]+/).map(Number) : [];
     if (entries.some((entry) => !Number.isInteger(entry) || entry < 1 || entry > draft.dice.sides)) {
       setLocalError(`Success faces must be die values from 1 through ${draft.dice.sides}.`);
@@ -256,6 +275,35 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
             </Field>
             <p className="muted">Each rolled 1 removes one die from its pool. Settings apply to new sessions.</p>
           </section>
+          <section className="card stack">
+            <h2>Player character fields</h2>
+            <p className="muted">Add fields to player character sheets in this campaign. NPC pickers use this campaign’s roster.</p>
+            {characterFields.map((field, index) => <div className="row row--wrap" key={field.id}>
+              <div className="stack">
+                <Field label={`Field ${index + 1} name`} hint={field.kind === 'npc' ? 'NPC picker' : 'Text'}>
+                  <input id={`character-field-${field.id}`} required maxLength={160} value={field.name} autoFocus={newItem === field.id}
+                    aria-invalid={fieldError?.id === field.id || undefined}
+                    aria-describedby={fieldError?.id === field.id ? 'character-field-error' : undefined}
+                    onFocus={event => {
+                      if (newItem === field.id) {
+                        event.currentTarget.select();
+                        setNewItem(undefined);
+                      }
+                    }}
+                    onChange={event => updateCharacterField(field.id, event.target.value)} />
+                </Field>
+                {fieldError?.id === field.id && <p id="character-field-error" className="error" role="alert">{fieldError.message}</p>}
+              </div>
+              <Button tone="danger" aria-label={'Remove field ' + (field.name || 'without a name')}
+                onClick={() => removeCharacterField(field.id)}>Remove</Button>
+            </div>)}
+            {characterFields.length > 0 &&
+              <p className="muted">Removing a field also deletes its answers from campaign prep when you save.</p>}
+            <div className="btn-row">
+              <Button id="add-character-text-field" disabled={characterFields.length >= 30} onClick={() => addCharacterField('text')}>Add text field</Button>
+              <Button disabled={characterFields.length >= 30} onClick={() => addCharacterField('npc')}>Add NPC picker</Button>
+            </div>
+          </section>
           <TimerSettingsEditor settings={draft.phaseTimerSettings} onChange={(phaseTimerSettings) => setDraft({ ...draft, phaseTimerSettings })} />
           <ResourcesEditor definitions={draft.resources ?? []} onChange={(resources) => setDraft({ ...draft, resources })} />
           <section className="card">
@@ -266,62 +314,9 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
         </div> : <>
           {area !== 'scenes' && draft[area].length > 0 && <Field label={`Find ${area}`}><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></Field>}
           {draft[area].length === 0 && <Empty title={copy.empty} action={<Button onClick={add}>{copy.create}</Button>} />}
-          {area === 'scenes' && draft.scenes.length > 1 && <small className="muted">
-            Drag a scene by its handle or use the arrows. Save changes to keep the new order.
-          </small>}
-          {area === 'scenes' && <span className="scene-order-status" role="status">{sceneMoveMessage}</span>}
-          <div className="editor-list" onDragLeave={(event) => {
-            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setSceneDrop(undefined);
-          }}>
-            {area === 'scenes' && draft.scenes.map((scene, index) => <div
-              className="scene-order-row"
-              key={scene.id}
-              data-drop-edge={sceneDrop?.sceneId === scene.id ? sceneDrop.edge : undefined}
-              onDragOver={(event) => {
-                const source = draggingScene.current;
-                if (busy || !source || source === scene.id) {
-                  if (sceneDrop) setSceneDrop(undefined);
-                  return;
-                }
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'move';
-                const edge = dropEdge(event);
-                if (sceneDrop?.sceneId !== scene.id || sceneDrop.edge !== edge) setSceneDrop({ sceneId: scene.id, edge });
-              }}
-              onDrop={(event) => {
-                const source = draggingScene.current;
-                if (!source) return;
-                event.preventDefault();
-                if (!busy) moveScene(source, scene.id, dropEdge(event));
-                clearSceneDrag();
-              }}
-            >
-              {draft.scenes.length > 1 && <div className="scene-order-controls" role="group" aria-label={`Reorder ${scene.name}`}>
-                <span
-                  aria-hidden="true"
-                  className="scene-drag-handle"
-                  title="Drag to reorder"
-                  draggable={!busy}
-                  onDragStart={(event) => {
-                    draggingScene.current = scene.id;
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('application/x-gm-notebook-scene', scene.id);
-                  }}
-                  onDragEnd={clearSceneDrag}
-                >⠿</span>
-                <Button tone="ghost" aria-label={`Move ${scene.name} earlier`} title="Move earlier"
-                  aria-disabled={index === 0}
-                  onClick={(event) => {
-                    const previous = draft.scenes[index - 1];
-                    if (previous) moveScene(scene.id, previous.id, 'before', event.currentTarget);
-                  }}>↑</Button>
-                <Button tone="ghost" aria-label={`Move ${scene.name} later`} title="Move later"
-                  aria-disabled={index === draft.scenes.length - 1}
-                  onClick={(event) => {
-                    const next = draft.scenes[index + 1];
-                    if (next) moveScene(scene.id, next.id, 'after', event.currentTarget);
-                  }}>↓</Button>
-              </div>}
+          {area === 'scenes' && <PrepOrder entries={draft.scenes} noun="scene" busy={busy}
+            onReorder={scenes => setDraft(previous => ({ ...previous, scenes }))}>
+            {(scene, index) => (
               <details className="editor-item" data-prep-target={initialId === scene.id ? '' : undefined} open={newItem === scene.id || initialId === scene.id ? true : undefined}>
                 <summary>{index + 1}. {scene.name}</summary>
                 <div className="editor-item-body">
@@ -368,8 +363,12 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
                   </div>
                 </div>
               </details>
-            </div>)}
-            {area === 'characters' && draft.characters.filter((item) => matching(item.name)).map((character) => <details className="editor-item" key={character.id} data-prep-target={initialId === character.id ? '' : undefined} open={newItem === character.id || initialId === character.id ? true : undefined}>
+            )}
+          </PrepOrder>}
+          {area === 'characters' && <PrepOrder entries={draft.characters} noun="character" busy={busy}
+            filter={query.trim() ? character => matching(character.name) : undefined}
+            onReorder={characters => setDraft(previous => ({ ...previous, characters }))}>
+            {character => <details className="editor-item" data-prep-target={initialId === character.id ? '' : undefined} open={newItem === character.id || initialId === character.id ? true : undefined}>
               <summary>{character.name} <span className="tag">{character.kind === 'player' ? 'Player character' : character.kind === 'npc' ? 'NPC' : 'Enemy'}</span></summary>
               <div className="editor-item-body character-card">
                 <div className="character-card-fields">
@@ -385,7 +384,7 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
                   <Field label="Description"><textarea value={character.description} onChange={(event) => updateCharacter({ ...character, description: event.target.value })} /></Field>
                   <Field label="Dialogue or prompts"><textarea value={character.dialogue} onChange={(event) => updateCharacter({ ...character, dialogue: event.target.value })} /></Field>
                   {assetSelect(character.assetId, (assetId) => updateCharacter({ ...character, assetId }))}
-                  <CharacterSetupEditor character={character} roster={draft.characters} onChange={updateCharacter} />
+                  <CharacterSetupEditor character={character} roster={draft.characters} fields={draft.characterFields} onChange={updateCharacter} />
                   <Button tone="danger" onClick={() => remove(character.id)}>Remove character</Button>
                 </div>
                 <CharacterImage
@@ -394,8 +393,12 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
                   name={character.name}
                 />
               </div>
-            </details>)}
-            {area === 'rules' && draft.rules.filter((item) => matching(item.name)).map((rule) => <details className="editor-item" key={rule.id} data-prep-target={initialId === rule.id ? '' : undefined} open={newItem === rule.id || initialId === rule.id ? true : undefined}>
+            </details>}
+          </PrepOrder>}
+          {area === 'rules' && <PrepOrder entries={draft.rules} noun="rule" busy={busy}
+            filter={query.trim() ? rule => matching(rule.name) : undefined}
+            onReorder={rules => setDraft(previous => ({ ...previous, rules }))}>
+            {rule => <details className="editor-item" data-prep-target={initialId === rule.id ? '' : undefined} open={newItem === rule.id || initialId === rule.id ? true : undefined}>
               <summary>{rule.name}</summary>
               <div className="editor-item-body">
                 <Field label="Rule name"><input required value={rule.name} onChange={(event) => updateRule({ ...rule, name: event.target.value })} /></Field>
@@ -403,9 +406,8 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
                   onChange={(text, rich) => updateRule({ ...rule, text, rich })} />
                 <Button tone="danger" onClick={() => remove(rule.id)}>Remove rule</Button>
               </div>
-            </details>)}
-            {area !== 'scenes' && query && draft[area].filter((item) => matching(item.name)).length === 0 && <p className="muted">No matching {area}.</p>}
-          </div>
+            </details>}
+          </PrepOrder>}
         </>}
       </fieldset>
       {changed && <div className="btn-row editor-sticky">
@@ -413,7 +415,7 @@ export function Prep({ campaign, area, busy, savePrep, exportCampaign, onCheck, 
           This order changes which optional routes are offered or where they continue in Live Session.
         </small>}
         <Button tone="primary" type="submit" disabled={busy}>Save changes</Button>
-        <Button disabled={busy} onClick={() => { setDraft(editable(campaign)); setSuccessFaces(campaign.dice.successFaces.join(', ')); setLocalError(''); setSceneMoveMessage(''); }}>Discard draft</Button>
+        <Button disabled={busy} onClick={() => { setDraft(editable(campaign)); setSuccessFaces(campaign.dice.successFaces.join(', ')); setLocalError(''); setFieldError(undefined); }}>Discard draft</Button>
       </div>}
     </form>
   </>;

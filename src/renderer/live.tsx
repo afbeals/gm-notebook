@@ -3,7 +3,7 @@ import type { Campaign, GameplayCommand, JournalEntry, Session } from '../shared
 import { getPacingClock, pacingElapsedMs } from '../shared/pacing-clock';
 import { getFirstScene, getNeighborScene, getOptionalRouteChoices } from '../shared/scene-order';
 import { getSceneImages } from '../shared/scene-references';
-import { CharacterSetupSummary } from './character-setup';
+import { LiveCharacterDialog, LiveMapDialog } from './live-references';
 import { ClashPanel, PoolAdjustment } from './clashes';
 import { EncounterPanel, RouteProgress } from './encounters';
 import { AdvancedPlay } from './advanced-play';
@@ -88,7 +88,7 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
   const [detail, setDetail] = useState<Panel>();
   const panel = detail ?? (tab === 'references' || tab === 'journal' ? tab : undefined);
   const [compact, setCompact] = useState(false);
-  const [activeCharacter, setActiveCharacter] = useState<string>();
+  const [referenceModal, setReferenceModal] = useState<{ kind: 'character'; id: string } | { kind: 'map' }>();
   const [target, setTarget] = useState<Target>();
   const [ruleReference, setRuleReference] = useState<RuleReference & { useLatestRules: boolean }>();
   const [originalNotesSceneId, setOriginalNotesSceneId] = useState<string>();
@@ -99,7 +99,7 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
   const [confirm, setConfirm] = useState<'end' | 'undo'>();
   const [routePickerOpen, setRoutePickerOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
-  const floatingTab = useRef<HTMLButtonElement>(null);
+  const modalOpener = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Partial<Record<LiveTab, HTMLButtonElement | null>>>({});
   const originatingControl = useRef<HTMLElement | null>(null);
@@ -176,7 +176,7 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || confirm || routePickerOpen || event.repeat) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || confirm || routePickerOpen || referenceModal || event.repeat) return;
       if (event.key === 'Escape' && (ruleReference || detail)) {
         event.preventDefault();
         if (ruleReference) closeRuleReference();
@@ -193,7 +193,7 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [detail, tab, confirm, routePickerOpen, ruleReference]);
+  }, [detail, tab, confirm, routePickerOpen, ruleReference, referenceModal]);
 
   if (!scene) return <p className="error" role="alert">The current scene is unavailable in this session.</p>;
   const images = getSceneImages(scene).flatMap(reference => {
@@ -240,18 +240,36 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
   const undoLabel = actionKind === 'clash' ? 'Undo latest clash' : actionKind === 'pool' ? 'Undo pool adjustment' : 'Undo latest roll';
   const changes = poolAction?.changes ?? (lastRoll ? [lastRoll] : []);
 
-  function openHotspotTarget(link: Target) {
+  function openReferenceModal(reference: NonNullable<typeof referenceModal>, opener: HTMLButtonElement) {
+    modalOpener.current = opener;
+    setReferenceModal(reference);
+  }
+
+  function closeReferenceModal() {
+    const opener = modalOpener.current;
+    setReferenceModal(undefined);
+    requestAnimationFrame(() => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+  }
+
+  function openHotspotTarget(link: Target, opener: HTMLButtonElement) {
+    if (link.kind === 'character' && prep.characters.some(character => character.id === link.id)) {
+      openReferenceModal({ kind: 'character', id: link.id }, opener);
+      return;
+    }
     selectTab('references');
     setTarget(link);
     panelRef.current?.scrollTo({ top: 0 });
   }
 
+  const modalCharacter = referenceModal?.kind === 'character'
+    ? prep.characters.find(character => character.id === referenceModal.id) : undefined;
   const quickActions = <div className="btn-row">
     <Button tone="primary" onClick={() => openPanel('roll')} aria-expanded={panel === 'roll'}>Quick roll</Button>
     <Button onClick={() => openPanel('clash')} aria-expanded={panel === 'clash'}>Clashes</Button>
     <Button onClick={() => openPanel('pool')} aria-expanded={panel === 'pool'}>Adjust dice pool</Button>
     <Button onClick={() => openPanel('encounter')} aria-expanded={panel === 'encounter'}>Encounter & routes</Button>
     <Button onClick={() => openPanel('characters')} aria-expanded={panel === 'characters'}>Characters</Button>
+    <Button onClick={event => openReferenceModal({ kind: 'map' }, event.currentTarget)} aria-haspopup="dialog">Map</Button>
     {hasCue && <Button onClick={() => openPanel('cue')} aria-expanded={panel === 'cue'}>Read-aloud cue</Button>}
     <Button onClick={() => openPanel('capture')} aria-expanded={panel === 'capture'}>Capture note</Button>
     <Button onClick={() => openPanel('addenda')} aria-expanded={panel === 'addenda'}>Addendum</Button>
@@ -277,8 +295,12 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
         <Button aria-pressed={compact} onClick={() => setCompact(!compact)}>{compact ? 'Full view' : 'Compact view'}</Button>
       </div>
     </div>
-    {!compact && <button ref={floatingTab} type="button" className="btn btn--primary floating-tab" aria-controls="live-panel" aria-expanded={panel === 'characters'}
-      onClick={() => panel === 'characters' ? closePanel() : openPanel('characters')}>Characters</button>}
+    {!compact && <div className="floating-tabs" role="group" aria-label="Live shortcuts">
+      <Button tone="primary" className="floating-tab" aria-controls="live-panel" aria-expanded={panel === 'characters'}
+        onClick={() => panel === 'characters' ? closePanel() : openPanel('characters')}>Characters</Button>
+      <Button tone="primary" className="floating-tab" aria-haspopup="dialog"
+        onClick={event => openReferenceModal({ kind: 'map' }, event.currentTarget)}>Map</Button>
+    </div>}
     <div className={`live-grid ${compact ? 'live-grid--compact' : ''}`}>
       <section className="card live-visual" aria-label="Scene images and hotspots" tabIndex={0}>
         {asset ? <div className="stack">
@@ -301,7 +323,7 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
             <h3>{hotspot.name}</h3>
             {hotspot.note && <p className="preserve-lines">{hotspot.note}</p>}
             {hotspot.target && targetName(campaign, hotspot.target) &&
-              <Button onClick={() => { if (hotspot.target) openHotspotTarget(hotspot.target); }}>Inspect {targetName(campaign, hotspot.target)}</Button>}
+              <Button onClick={event => { if (hotspot.target) openHotspotTarget(hotspot.target, event.currentTarget); }}>Inspect {targetName(campaign, hotspot.target)}</Button>}
           </div>}
         </div> : <div className="live-image-empty">
           <h2>No scene image</h2>
@@ -378,23 +400,12 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
             {panel === 'characters' && <div className="stack live-panel">
               <h2>Characters</h2>
               <div className="live-list">
-                {prep.characters.map((character) => <Button key={character.id} onClick={() => setActiveCharacter(activeCharacter === character.id ? undefined : character.id)} aria-pressed={activeCharacter === character.id}>
+                {prep.characters.map((character) => <Button key={character.id} onClick={event => openReferenceModal({ kind: 'character', id: character.id }, event.currentTarget)} aria-haspopup="dialog">
                   {character.name} · {roleLabel[character.kind]}
                   {character.kind === 'player' && prep.dice.mode === 'individual' ? ` · ${session.pools[character.id] ?? 0} dice` : ''}
                 </Button>)}
                 {!prep.characters.length && <p className="muted">This session has no prepared characters.</p>}
               </div>
-              {prep.characters.filter(({ id }) => id === activeCharacter).map((character) => <div key={character.id} className="card card--raised">
-                {character.assetId && <img className="card-illustration" src={assetUrl(campaign.id, character.assetId)} alt={character.name} />}
-                <h3>{character.name}</h3>
-                {character.player && <p className="muted">Played by {character.player}</p>}
-                {character.description && <p className="preserve-lines">{character.description}</p>}
-                {session.tao?.[character.id] && <p className="muted">
-                  Tao uses: {session.tao[character.id].uses} · Mutation stage {session.tao[character.id].stage}
-                </p>}
-                <CharacterSetupSummary character={character} roster={prep.characters} />
-                {character.dialogue && <p className="preserve-lines muted">{character.dialogue}</p>}
-              </div>)}
             </div>}
             {panel === 'cue' && <div className="live-panel"><h2>Read-aloud cue</h2><RichText text={scene.cue} html={scene.rich?.cue} className="live-cue" onReference={openRuleReference} /></div>}
             <div className="live-panel" hidden={panel !== 'roll'}><QuickRoll campaign={campaign} session={session} busy={busy} play={play} /></div>
@@ -408,10 +419,10 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
               </div>}
               {cast.length > 0 && <div className="stack">
                 <h3>In this scene</h3>
-                {cast.map(character => <Button key={character.id} onClick={() => {
-                  setActiveCharacter(character.id);
-                  openPanel('characters');
-                }}>{character.name} · {roleLabel[character.kind]}</Button>)}
+                {cast.map(character => <Button key={character.id} aria-haspopup="dialog"
+                  onClick={event => openReferenceModal({ kind: 'character', id: character.id }, event.currentTarget)}>
+                  {character.name} · {roleLabel[character.kind]}
+                </Button>)}
               </div>}
               {scene.objects?.map(item => <details className="editor-item" key={item.id}>
                 <summary>{item.name} <span className="tag">{item.kind}</span></summary>
@@ -467,6 +478,9 @@ function ActiveLive({ campaign, session, busy, play, onEnded, error }: {
         }}>{hasStep ? 'Reveal next step' : inOptionalRoute ? 'Choose another route' : offersRoutes ? 'Choose a route' : 'Next scene'} →</Button>
       </div>
     </footer>
+    {modalCharacter && <LiveCharacterDialog character={modalCharacter} campaign={campaign} roster={prep.characters}
+      fields={prep.characterFields} session={session} onClose={closeReferenceModal} />}
+    {referenceModal?.kind === 'map' && <LiveMapDialog campaign={campaign} prep={prep} sceneId={scene.id} onClose={closeReferenceModal} />}
     {routePickerOpen && offersRoutes && <Dialog label="Choose a route" onClose={() => { if (!busy) setRoutePickerOpen(false); }}>
       <h2>Choose a route</h2>
       <p className="muted">Follow a route with {currentGroup?.name ?? 'the current group'}.</p>

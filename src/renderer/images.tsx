@@ -12,14 +12,16 @@ function center(points: Point[]): Point {
   return { x: sum.x / points.length, y: sum.y / points.length };
 }
 
-export function ImageSurface({ campaignId, asset, selectedId, onSelect, drawing }: {
+export function ImageSurface({ campaignId, asset, selectedId, onSelect, drawing, fit = false }: {
   campaignId: string;
   asset: Asset;
   selectedId?: string;
   onSelect: (id: string) => void;
   drawing?: Drawing;
+  fit?: boolean;
 }) {
   const [zoom, setZoom] = useState(1);
+  const [ratio, setRatio] = useState(1);
   const [missing, setMissing] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -77,7 +79,7 @@ export function ImageSurface({ campaignId, asset, selectedId, onSelect, drawing 
   if (missing) return <Empty title="Image unavailable">The name, description, and hotspots are still saved.</Empty>;
 
   const selected = asset.hotspots.find((item) => item.id === selectedId);
-  return <div className="stack">
+  return <div className={fit ? "stack image-surface--fit" : "stack"}>
     <div className="row row--wrap row--spread">
       <div className="btn-row" aria-label="Image zoom">
         <Button onClick={() => changeZoom(Math.max(1, zoom - .25))} disabled={zoom <= 1} aria-label="Zoom out">−</Button>
@@ -92,8 +94,8 @@ export function ImageSurface({ campaignId, asset, selectedId, onSelect, drawing 
       aria-label={`${asset.name} image`}
       onPointerDown={startPan} onPointerMove={pan}
       onPointerUp={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}>
-      <div className="image-stage" style={{ width: `${zoom * 100}%` }} ref={stage}>
-        <img src={assetUrl(campaignId, asset.id)} alt={asset.name} draggable={false} onError={() => setMissing(true)} />
+      <div className="image-stage" style={fit ? { width: `min(${zoom * 100}cqw, ${zoom * ratio * 100}cqh)` } : { width: `${zoom * 100}%` }} ref={stage}>
+        <img src={assetUrl(campaignId, asset.id)} alt={asset.name} draggable={false} onLoad={fit ? ({ currentTarget }) => setRatio(currentTarget.naturalWidth / currentTarget.naturalHeight) : undefined} onError={() => setMissing(true)} />
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {asset.hotspots.filter((item) => item.points.length >= 3).map((item) => <polygon key={item.id}
             points={item.points.map((point) => `${point.x * 100},${point.y * 100}`).join(' ')}
@@ -125,7 +127,7 @@ export function ImageSurface({ campaignId, asset, selectedId, onSelect, drawing 
           onClick={() => drawing.onPoint({ x: Number(coordinateX) / 100, y: Number(coordinateY) / 100 })}>{drawing.kind === 'pin' ? 'Place pin' : 'Add point'}</Button></div>
       </div>
     </details>}
-    {asset.hotspots.length > 0 && <div className="hotspot-list" aria-label="Image hotspots">
+    {!fit && asset.hotspots.length > 0 && <div className="hotspot-list" aria-label="Image hotspots">
       {asset.hotspots.map((item) => <Button key={item.id} aria-pressed={selectedId === item.id} tone={selectedId === item.id ? 'primary' : undefined} onClick={() => onSelect(item.id)}>{item.name}</Button>)}
     </div>}
   </div>;

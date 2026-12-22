@@ -54,6 +54,13 @@ export type CharacterSetup = {
   past?: string;
   taoMove?: string;
   executionerId?: string;
+  custom?: Record<string, string>;
+};
+
+export type CharacterFieldDefinition = {
+  id: string;
+  name: string;
+  kind: 'text' | 'npc';
 };
 
 export type Scene = {
@@ -180,7 +187,7 @@ export type Session = {
   worldMinutes?: number;
   choiceIds?: string[];
   resourceValues?: Record<string, Record<string, number>>;
-  prep?: { scenes: Scene[]; rules: Rule[]; characters: Character[]; dice: DiceRules; resources?: ResourceDefinition[]; phaseTimerSettings?: PhaseTimerSettings };
+  prep?: { scenes: Scene[]; rules: Rule[]; characters: Character[]; dice: DiceRules; resources?: ResourceDefinition[]; phaseTimerSettings?: PhaseTimerSettings; characterFields?: CharacterFieldDefinition[] };
 };
 
 export type Campaign = {
@@ -194,6 +201,7 @@ export type Campaign = {
   dice: DiceRules;
   resources?: ResourceDefinition[];
   phaseTimerSettings?: PhaseTimerSettings;
+  characterFields?: CharacterFieldDefinition[];
   session?: Session;
   history: Session[];
 };
@@ -229,7 +237,7 @@ export type GameplayCommand =
   | { type: 'followRoute'; choiceId: string }
   | { type: 'setResource'; characterId: string; resourceId: string; value: number; note?: string };
 
-export type CampaignEdit = Pick<Campaign, 'name' | 'description' | 'scenes' | 'characters' | 'rules' | 'dice' | 'resources' | 'phaseTimerSettings'>;
+export type CampaignEdit = Pick<Campaign, 'name' | 'description' | 'scenes' | 'characters' | 'rules' | 'dice' | 'resources' | 'phaseTimerSettings' | 'characterFields'>;
 
 export interface NotebookApi {
   copyCampaign(id: string, name: string, description: string): Promise<Campaign>;
